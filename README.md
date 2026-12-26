@@ -2,7 +2,9 @@
 
 [Herdr](https://github.com/herdrdev/herdr)용 테마 모음입니다. UI 문구는 한국어와 영어가 섞여 있습니다.
 
-![Frosted Mist 레이아웃 구성](herdr-app/layouts/frosted-mist.svg)
+![Frosted Mist 레이아웃: 왼쪽에 스페이스 목록, 가운데에 채팅, 오른쪽에 사용량과 파일 패널](preview.png)
+
+<sub>화면의 프로젝트, 대화, 사용량은 예시입니다.</sub>
 
 | 구성 | 대상 | 위치 |
 | --- | --- | --- |
@@ -26,7 +28,7 @@
 
 ```bash
 cp -Rn herdr-app/ ~/.config/herdr-app/
-herdr-app do layout.switch --argv '["frosted-mist"]'
+herdr-app do layout.switch --name frosted-mist
 ```
 
 `ctrl-shift-l`을 누르면 이전 레이아웃으로 돌아갑니다.
