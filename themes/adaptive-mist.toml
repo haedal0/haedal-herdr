@@ -1,0 +1,117 @@
+# ==============================================================================
+# Herdr Custom Theme Draft C: Adaptive Mist (Light / Dark Auto-Switch)
+# 컨셉: OS/터미널 테마 자동 추종 + 터미널 투명 배경(reset) 호환 + 모던 슬레이트 인디고
+# 적용 테스트: HERDR_CONFIG_PATH=./themes/adaptive-mist.toml herdr config check
+# ==============================================================================
+
+[theme]
+name = "catppuccin"
+auto_switch = true
+dark_name = "catppuccin"
+light_name = "catppuccin-latte"
+
+# 공통 시맨틱 오버라이드 (다크/라이트 공통으로 쓰거나 아래 블록에서 각각 덮어씀)
+[theme.custom]
+panel_bg = "reset"      # Ghostty / iTerm2 투명 배경과 자연스럽게 통합
+
+[theme.custom.dark]
+panel_bg = "reset"
+sidebar_bg = "#14161F"
+surface_dim = "#0F1119"
+surface0 = "#1E2230"
+surface1 = "#2A2F42"
+active_row_bg = "#252B3D"
+selection_bg = "#333D5A"
+overlay0 = "#555F7A"
+overlay1 = "#7B86A3"
+text = "#E8ECF5"
+subtext0 = "#9AA5BF"
+accent = "#818CF8"      # 소프트 인디고
+red = "#F87171"
+yellow = "#FBBF24"
+teal = "#34D399"
+green = "#4ADE80"
+blue = "#60A5FA"
+mauve = "#C084FC"
+peach = "#FB923C"
+
+[theme.custom.light]
+panel_bg = "reset"
+sidebar_bg = "#F1F3F8"
+surface_dim = "#E6E9F2"
+surface0 = "#E2E6F0"
+surface1 = "#D2D8E6"
+active_row_bg = "#E0E7FF"
+selection_bg = "#C7D2FE"
+overlay0 = "#8A94A8"
+overlay1 = "#647087"
+text = "#1E2433"
+subtext0 = "#5B657A"
+accent = "#4F46E5"      # 선명한 인디고
+red = "#DC2626"
+yellow = "#D97706"
+teal = "#0D9488"
+green = "#16A34A"
+blue = "#2563EB"
+mauve = "#7C3AED"
+peach = "#EA580C"
+
+# ------------------------------------------------------------------------------
+# UI Layout (Clean Adaptive Workspace)
+# ------------------------------------------------------------------------------
+[ui]
+sidebar_width = 26
+sidebar_min_width = 18
+sidebar_max_width = 36
+sidebar_collapsed_mode = "compact"
+
+pane_borders = "auto"
+pane_outer_borders = true
+pane_gaps = false               # 깔끔한 1px 공유 보더
+pane_scrollbars = false
+show_agent_labels_on_pane_borders = true
+
+tab_bar_position = "top"
+hide_tab_bar_when_single_tab = true
+tab_bar_right = [
+  { type = "zoom" },
+  { type = "datetime", format = "%H:%M" },
+]
+tab_bar_right_separator = " · "
+
+agent_panel_sort = "priority"
+status_indicators = "symbols"
+window_title = "{hostname}: {workspace}"
+
+[ui.sidebar.spaces]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }],
+  ["branch", "git_status"],
+]
+
+[ui.sidebar.agents]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }, "tab"],
+  ["agent"],
+]
+
+[ui.toast]
+delivery = "herdr"
+delay_seconds = 1
+
+[ui.toast.herdr]
+position = "bottom-right"
+
+[ui.sound]
+enabled = true
+
+# ------------------------------------------------------------------------------
+# macOS + 한글 IME 최적화
+# ------------------------------------------------------------------------------
+[experimental]
+switch_ascii_input_source_in_prefix = true
+reveal_hidden_cursor_for_cjk_ime = true
+cjk_ime_agents = ["claude", "codex", "gemini"]
+cjk_ime_cursor_shape = "steady_bar"

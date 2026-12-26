@@ -1,0 +1,15 @@
+haedal-herdr
+Copyright 2026 haedal0
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This project includes code from the Herdr desktop app
+(https://github.com/herdrdev/herdr-app), licensed under the Apache License, Version 2.0:
+
+  herdr-app/mods/frosted-side/menus.js     from defaults/mods/sheet-side, unmodified
+  herdr-app/mods/frosted-side/sidebar.js   from defaults/mods/sheet-side, unmodified
+  herdr-app/mods/frosted-side/agents.js    from defaults/mods/sheet-side, modified
+  herdr-app/mods/frosted-side/spaces.js    from defaults/mods/sheet-side, modified
+  herdr-app/mods/frosted-side/main.js      from defaults/mods/sheet-side, modified
+  herdr-app/mods/frosted-pane/main.js      from defaults/mods/sheet-pane, modified
+  herdr-app/layouts/frosted-mist.json      from Herdr's shipped main layout, modified

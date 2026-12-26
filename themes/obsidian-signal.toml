@@ -1,0 +1,110 @@
+# ==============================================================================
+# Herdr Custom Theme Draft A: Obsidian Signal
+# 컨셉: 깊은 매트 차콜 + 선명한 시안 포인트 + 에이전트 상태 즉시 인지용 고대비 시그널
+# 적용 테스트: HERDR_CONFIG_PATH=./themes/obsidian-signal.toml herdr config check
+# ==============================================================================
+
+[theme]
+name = "tokyo-night"
+auto_switch = false
+
+[theme.custom]
+# Surfaces & Chrome
+panel_bg = "#0E1014"
+sidebar_bg = "#13161C"
+surface_dim = "#0A0C0F"
+surface0 = "#1A1E26"
+surface1 = "#252B36"
+active_row_bg = "#1D2430"
+selection_bg = "#253447"
+
+# Borders & Muted UI
+overlay0 = "#4B5568"
+overlay1 = "#6E7B91"
+
+# Typography
+text = "#E6EDF7"
+subtext0 = "#94A3B8"
+
+# Accent & Semantic Agent States
+accent = "#38BDF8"      # 포커스 테두리, 활성 탭, 네비게이션 하이라이트
+red = "#FB7185"         # blocked (입력 대기 / 주의 필요)
+yellow = "#FBBF24"      # working (작업 중)
+teal = "#2DD4BF"        # done (완료)
+green = "#4ADE80"       # idle (대기)
+blue = "#60A5FA"
+mauve = "#C084FC"
+peach = "#FB923C"
+
+# ------------------------------------------------------------------------------
+# UI Layout & Agent-First Ergonomics
+# ------------------------------------------------------------------------------
+[ui]
+sidebar_width = 28
+sidebar_min_width = 20
+sidebar_max_width = 38
+sidebar_collapsed_mode = "compact"
+
+pane_borders = "auto"
+pane_outer_borders = true
+pane_gaps = true
+pane_scrollbars = false
+show_agent_labels_on_pane_borders = true
+
+tab_bar_position = "top"
+hide_tab_bar_when_single_tab = false
+tab_bar_right = [
+  { type = "zoom" },
+  { type = "hostname" },
+  { type = "datetime", format = "%H:%M" },
+]
+tab_bar_right_separator = " │ "
+
+agent_panel_sort = "priority"   # blocked/working 에이전트를 상단에 배치
+status_indicators = "symbols"   # 점 대신 상태별 고유 심볼로 한눈에 구분
+window_title = "herdr · {workspace} ({tab})"
+
+[ui.sidebar.spaces]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }],
+  [{ token = "branch", fg = "#60A5FA" }, { token = "git_status", fg = "#94A3B8" }],
+]
+
+[ui.sidebar.agents]
+row_gap = 0
+rows = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", fg = "#94A3B8" }],
+  [{ token = "agent", fg = "#38BDF8" }],
+]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", fg = "#94A3B8" }],
+  [{ token = "terminal_title_stripped", dim = true }],
+  [{ token = "agent", fg = "#C084FC" }],
+]
+codex = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", fg = "#94A3B8" }],
+  [{ token = "terminal_title_stripped", dim = true }],
+  [{ token = "agent", fg = "#2DD4BF" }],
+]
+
+[ui.toast]
+delivery = "herdr"
+delay_seconds = 1
+
+[ui.toast.herdr]
+position = "bottom-right"
+
+[ui.sound]
+enabled = true
+
+# ------------------------------------------------------------------------------
+# macOS + 한글 IME 최적화
+# ------------------------------------------------------------------------------
+[experimental]
+switch_ascii_input_source_in_prefix = true
+reveal_hidden_cursor_for_cjk_ime = true
+cjk_ime_agents = ["claude", "codex", "gemini"]
+cjk_ime_cursor_shape = "steady_bar"

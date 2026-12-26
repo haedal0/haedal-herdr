@@ -1,0 +1,396 @@
+{
+  "id": "root",
+  "type": "row",
+  "title": "Frosted Mist",
+  "preview": "layouts/frosted-mist.svg",
+  "titlebar": "none",
+  "traffic_lights": [
+    22,
+    24
+  ],
+  "window_blur": true,
+  "theme": "frosted-mist",
+  "background": {
+    "image": "backgrounds/frosted-mist-bg.png",
+    "fit": "cover"
+  },
+  "terminal_opacity": 0.76,
+  "terminal_padding": [
+    10,
+    18
+  ],
+  "padding": 12,
+  "gap": 12,
+  "options": {
+    "backdrop": {
+      "kind": "choice",
+      "label": "Backdrop",
+      "description": "Atmospheric mist behind the floating glass cards.",
+      "default": "mist",
+      "choices": [
+        {
+          "value": "mist",
+          "label": "Mist"
+        },
+        {
+          "value": "desktop",
+          "label": "Desktop blur"
+        },
+        {
+          "value": "graphite",
+          "label": "Graphite"
+        }
+      ],
+      "set": {
+        "desktop": {
+          "root": {
+            "background": "#0e101552"
+          }
+        },
+        "graphite": {
+          "root": {
+            "background": {
+              "gradient": [
+                "#252834",
+                "#181a22"
+              ],
+              "angle": 145
+            }
+          }
+        }
+      }
+    },
+    "glass_depth": {
+      "kind": "choice",
+      "label": "Glass frost",
+      "description": "Translucency of frosted mist cards.",
+      "default": "mist",
+      "choices": [
+        {
+          "value": "clear",
+          "label": "Clear"
+        },
+        {
+          "value": "mist",
+          "label": "Mist"
+        },
+        {
+          "value": "deep",
+          "label": "Deep"
+        }
+      ],
+      "set": {
+        "clear": {
+          "root": {
+            "terminal_opacity": 0.65
+          },
+          "sidebar": {
+            "background": "#14161ca3"
+          },
+          "tabs": {
+            "background": "#14161ca3"
+          },
+          "main-stack": {
+            "background": "#13151bb5"
+          },
+          "accounts": {
+            "background": "#14161ca3"
+          },
+          "panel-body": {
+            "background": "#14161ca3"
+          }
+        },
+        "deep": {
+          "root": {
+            "terminal_opacity": 0.9
+          },
+          "sidebar": {
+            "background": "#14161ce6"
+          },
+          "tabs": {
+            "background": "#14161ce6"
+          },
+          "main-stack": {
+            "background": "#13151bf0"
+          },
+          "accounts": {
+            "background": "#14161ce6"
+          },
+          "panel-body": {
+            "background": "#14161ce6"
+          }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "Fold to rail"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "letter",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents list.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "size": {
+        "px": 252
+      },
+      "min": 44,
+      "max": 420,
+      "background": "#14161cc4",
+      "radius": 14,
+      "border": {
+        "width": 1,
+        "color": "#ffffff1c"
+      },
+      "shadow": "md",
+      "resizable": false,
+      "children": [
+        {
+          "id": "sidebar-top",
+          "type": "block",
+          "size": {
+            "px": 40
+          },
+          "window_drag": true,
+          "content": {
+            "mod": "frosted-side",
+            "props": {
+              "part": "top"
+            }
+          }
+        },
+        {
+          "id": "sidebar-tree",
+          "type": "block",
+          "size": {
+            "weight": 1
+          },
+          "min": 120,
+          "content": {
+            "mod": "frosted-side",
+            "props": {
+              "part": "tree"
+            }
+          }
+        },
+        {
+          "id": "sidebar-servers",
+          "type": "block",
+          "size": {
+            "px": 88
+          },
+          "min": 56,
+          "max": 180,
+          "content": {
+            "mod": "frosted-side",
+            "props": {
+              "part": "servers"
+            }
+          }
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "size": {
+            "px": 34
+          },
+          "content": {
+            "mod": "frosted-side",
+            "props": {
+              "part": "foot"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "work",
+      "type": "column",
+      "gap": 12,
+      "resizable": false,
+      "children": [
+        {
+          "id": "tabs",
+          "type": "block",
+          "size": {
+            "px": 42
+          },
+          "window_drag": true,
+          "background": "#14161cc4",
+          "radius": 12,
+          "border": {
+            "width": 1,
+            "color": "#ffffff1c"
+          },
+          "shadow": "sm",
+          "content": {
+            "mod": "frosted-tabs"
+          }
+        },
+        {
+          "id": "main-stack",
+          "type": "stack",
+          "active": "chat",
+          "background": "#13151bd0",
+          "radius": 14,
+          "border": {
+            "width": 1,
+            "color": "#ffffff1c"
+          },
+          "shadow": "md",
+          "children": [
+            {
+              "id": "chat",
+              "type": "block",
+              "content": {
+                "mod": "frosted-chat"
+              }
+            },
+            {
+              "id": "pty",
+              "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": {
+                  "gap": 10,
+                  "radius": 13,
+                  "background": "#00000000",
+                  "border": {
+                    "width": 0,
+                    "color": "#00000000"
+                  },
+                  "focus": {
+                    "width": 1,
+                    "color": "#d99b6644"
+                  },
+                  "focus_lone": false,
+                  "veil": 0.16,
+                  "lone": true,
+                  "header": {
+                    "content": {
+                      "mod": "frosted-pane"
+                    },
+                    "height": 34
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "panel",
+      "type": "column",
+      "size": {
+        "px": 300
+      },
+      "min": 240,
+      "max": 460,
+      "gap": 12,
+      "children": [
+        {
+          "id": "accounts",
+          "type": "block",
+          "size": {
+            "px": 232
+          },
+          "min": 212,
+          "max": 300,
+          "background": "#14161cc4",
+          "radius": 14,
+          "border": {
+            "width": 1,
+            "color": "#ffffff1c"
+          },
+          "shadow": "md",
+          "content": {
+            "mod": "accounts-pace"
+          }
+        },
+        {
+          "id": "panel-body",
+          "type": "stack",
+          "active": "files",
+          "background": "#14161cc4",
+          "radius": 14,
+          "border": {
+            "width": 1,
+            "color": "#ffffff1c"
+          },
+          "shadow": "md",
+          "padding": [
+            4,
+            2
+          ],
+          "children": [
+            {
+              "id": "files",
+              "type": "block",
+              "content": {
+                "mod": "files",
+                "props": {
+                  "bare": true
+                }
+              }
+            },
+            {
+              "id": "changes",
+              "type": "block",
+              "content": {
+                "mod": "changes",
+                "props": {
+                  "bare": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

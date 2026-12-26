@@ -1,0 +1,105 @@
+# ==============================================================================
+# Herdr Custom Theme Draft B: Warm Atelier
+# 컨셉: 눈이 편안한 웜 에스프레소 다크 + 앰버 골드 포인트 + 여유로운 간격
+# 적용 테스트: HERDR_CONFIG_PATH=./themes/warm-atelier.toml herdr config check
+# ==============================================================================
+
+[theme]
+name = "vesper"
+auto_switch = false
+
+[theme.custom]
+# Surfaces & Chrome (Warm Espresso / Charcoal-Ink)
+panel_bg = "#151311"
+sidebar_bg = "#1B1815"
+surface_dim = "#100E0C"
+surface0 = "#231F1B"
+surface1 = "#2E2924"
+active_row_bg = "#2A241E"
+selection_bg = "#3D3226"
+
+# Borders & Muted UI
+overlay0 = "#5C5349"
+overlay1 = "#857A6E"
+
+# Typography
+text = "#EAE2D7"
+subtext0 = "#A89D90"
+
+# Accent & Semantic Agent States
+accent = "#E8A85C"      # 따뜻한 앰버 골드
+red = "#E56B6F"         # blocked (소프트 코랄 레드)
+yellow = "#F2C14E"      # working (골드 옐로우)
+teal = "#6EC4A7"        # done (세이지 민트)
+green = "#8FB97A"       # idle (올리브 그린)
+blue = "#7DA6C7"
+mauve = "#C695B8"
+peach = "#E68A5C"
+
+# ------------------------------------------------------------------------------
+# UI Layout & Relaxed Rhythm
+# ------------------------------------------------------------------------------
+[ui]
+sidebar_width = 28
+sidebar_min_width = 20
+sidebar_max_width = 36
+sidebar_collapsed_mode = "compact"
+
+pane_borders = "auto"
+pane_outer_borders = false      # tmux 스타일 미니멀 내부 구분선
+pane_gaps = true
+pane_scrollbars = false
+show_agent_labels_on_pane_borders = true
+
+tab_bar_position = "bottom"     # 하단 탭바로 시선 방해 최소화
+hide_tab_bar_when_single_tab = false
+tab_bar_right = [
+  { type = "zoom" },
+  { type = "text", text = "atelier" },
+  { type = "datetime", format = "%m/%d %H:%M" },
+]
+tab_bar_right_separator = " · "
+
+agent_panel_sort = "spaces"     # 워크스페이스별 그룹핑
+status_indicators = "dots"      # 미니멀한 도트 인디케이터
+window_title = "{workspace} — {tab}"
+
+[ui.sidebar.spaces]
+row_gap = 1                     # 여유로운 항목 간격
+rows = [
+  ["state_icon", { token = "workspace", bold = true }],
+  [{ token = "branch", fg = "#E8A85C" }, { token = "git_status", fg = "#A89D90" }],
+]
+
+[ui.sidebar.agents]
+row_gap = 1
+rows = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", fg = "#A89D90" }],
+  [{ token = "agent", fg = "#E8A85C" }],
+]
+
+[ui.sidebar.agents.rows_by_agent]
+claude = [
+  ["state_icon", { token = "workspace", bold = true }, { token = "tab", fg = "#A89D90" }],
+  [{ token = "terminal_title_stripped", dim = true }],
+  [{ token = "agent", fg = "#E68A5C" }],
+]
+
+[ui.toast]
+delivery = "herdr"
+delay_seconds = 1
+
+[ui.toast.herdr]
+position = "bottom-right"
+
+[ui.sound]
+enabled = true
+
+# ------------------------------------------------------------------------------
+# macOS + 한글 IME 최적화
+# ------------------------------------------------------------------------------
+[experimental]
+switch_ascii_input_source_in_prefix = true
+reveal_hidden_cursor_for_cjk_ime = true
+cjk_ime_agents = ["claude", "codex", "gemini"]
+cjk_ime_cursor_shape = "steady_bar"
