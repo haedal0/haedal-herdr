@@ -17,7 +17,7 @@
 
 - macOS, Python 3.9 이상
 - Herdr 데스크톱 앱과 함께 설치되는 `hc` (Frosted Mist)
-- [D2Coding Nerd Font](https://github.com/ryanoasis/nerd-fonts): 채팅 화면 글꼴입니다. 다른 글꼴을 쓰려면 `frosted-chat/main.js`의 `CHAT_FONT`를 바꾸세요.
+- [D2Coding Nerd Font](https://github.com/ryanoasis/nerd-fonts): 채팅 화면 글꼴입니다. 다른 글꼴을 쓰려면 `frosted-chat/ui.js`의 `CHAT_FONT`를 바꾸세요.
 - 선택: Claude Code, Antigravity CLI(`agy`). 채팅 화면과 사용량 패널에 쓰입니다.
 
 ## 설치
@@ -31,7 +31,20 @@ cp -Rn herdr-app/ ~/.config/herdr-app/
 herdr-app do layout.switch --name frosted-mist
 ```
 
+**업데이트**할 때는 저장소를 새로 받은 뒤 `-n` 없이 복사합니다. 이 테마의 파일은 **새 버전으로 덮어쓰므로**, 직접 고친 내용이 있으면 먼저 백업하세요.
+
+```bash
+git pull
+cp -R herdr-app/ ~/.config/herdr-app/
+```
+
 `ctrl-shift-l`을 누르면 이전 레이아웃으로 돌아갑니다.
+
+#### 제한 사항
+
+- Claude Code 창의 제목은 Claude Code가 만든 세션 제목입니다. `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`이 켜져 있으면 제목이 만들어지지 않아 `Claude Code`로 표시됩니다. `/rename`으로 직접 붙인 이름은 그대로 나옵니다.
+- 원격(SSH) 터미널은 채팅 화면에 대화 기록이 나오지 않습니다. 메시지는 보낼 수 있고, 답변은 PTY 화면에서 확인합니다.
+- 대기 중인 메시지는 에이전트가 실행 중일 때만 전송됩니다. 에이전트가 종료되면 보류되고, 터미널이 닫히면 따로 모아 보여줍니다.
 
 ### 터미널 테마
 
@@ -82,6 +95,7 @@ mod가 직접 외부로 보내는 데이터는 없습니다. 다만 Antigravity 
 
 ```bash
 python3 -B -m unittest discover -s tests
+node --test tests/*.mjs   # Node.js 22.15 이상
 ```
 
 ## 라이선스
