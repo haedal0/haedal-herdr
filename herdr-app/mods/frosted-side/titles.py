@@ -171,54 +171,28 @@ def agy_title_for(terminal: str, cwd: str, ps_cache: list[tuple[int, int, str]] 
         return ""
 
 
+# The records that name a session, best first: a name the person gave, then ones Claude generated.
+CLAUDE_TITLE_FIELDS = {"custom-title": "customTitle", "ai-title": "aiTitle", "summary": "summary"}
+
+
 def parse_claude_file_title(path: str) -> str:
-    custom_title = ""
-    summary = ""
-    last_prompt = ""
-    first_prompt = ""
+    """The session's title, or "" while it has none: what the person typed is not a title."""
+    found: dict[str, str] = {}
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
             for line in f:
-                if (
-                    '"custom-title"' not in line
-                    and '"summary"' not in line
-                    and '"last-prompt"' not in line
-                    and '"type":"user"' not in line
-                    and '"type": "user"' not in line
-                ):
+                if not any(f'"{kind}"' in line for kind in CLAUDE_TITLE_FIELDS):
                     continue
                 try:
                     obj = json.loads(line)
-                except Exception:
+                except ValueError:
                     continue
-                t = obj.get("type")
-                if t == "custom-title" and obj.get("customTitle"):
-                    custom_title = str(obj["customTitle"]).strip()
-                elif t == "summary" and obj.get("summary"):
-                    summary = str(obj["summary"]).strip()
-                elif t == "last-prompt" and obj.get("lastPrompt"):
-                    val = str(obj["lastPrompt"]).strip()
-                    if val and not val.startswith("<command-") and not val.startswith("<local-command"):
-                        last_prompt = val.splitlines()[0].strip()
-                elif t == "user" and not first_prompt:
-                    msg = obj.get("message")
-                    if isinstance(msg, dict):
-                        c = msg.get("content")
-                        txt = ""
-                        if isinstance(c, str):
-                            txt = c.strip()
-                        elif isinstance(c, list):
-                            txt = " ".join(
-                                str(b.get("text") or "").strip()
-                                for b in c
-                                if isinstance(b, dict) and b.get("type") == "text"
-                            ).strip()
-                        if txt and not txt.startswith("<command-") and not txt.startswith("<local-command"):
-                            first_prompt = txt.splitlines()[0].strip()
+                kind = obj.get("type") if isinstance(obj, dict) else None
+                if kind in CLAUDE_TITLE_FIELDS and obj.get(CLAUDE_TITLE_FIELDS[kind]):
+                    found[kind] = str(obj[CLAUDE_TITLE_FIELDS[kind]]).strip()
     except OSError:
         return ""
-    chosen = custom_title or summary or last_prompt or first_prompt
-    return chosen[:48] if chosen else ""
+    return next((found[kind] for kind in CLAUDE_TITLE_FIELDS if found.get(kind)), "")[:48]
 
 
 def read_claude_pid_session(pid: int | None) -> tuple[str, str] | None:

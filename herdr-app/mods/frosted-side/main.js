@@ -27,6 +27,7 @@ import {
 import { AgentList } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, markFill } from "./spaces.js";
+import { tabRows } from "./tree.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 const SAGE = "#8ec49e";
@@ -78,7 +79,7 @@ function statusMark(t, status) {
   if (status === "done") {
     return slot.child(div().size(7).rounded(4).bg(SAGE));
   }
-  return slot.child(div().size(7).rounded(4).border_1().border_color(t.dim));
+  return slot; // idle: nothing to show, but the times beside it stay aligned
 }
 
 export default class FrostedSide extends View {
@@ -135,6 +136,7 @@ export default class FrostedSide extends View {
     if (this.titlesLoading) return;
     const allSpaces = spaces();
     const allPanes = panes();
+    const allAgents = agents();
     const paneByTab = new Map();
     for (const p of allPanes) {
       const prev = paneByTab.get(p.tab);
@@ -156,6 +158,14 @@ export default class FrostedSide extends View {
           app,
           cwd: p?.cwd || s.folder || "",
         });
+        // A split tab lists each agent, so each needs its own title
+        const inTab = allAgents.filter((a) => a.tab === tb.id);
+        for (const row of tabRows(tb, inTab, p, allPanes)) {
+          const address = row.agent?.address ?? row.pane?.terminal;
+          if (!row.split || !address) continue;
+          const program = row.agent?.program ?? row.pane?.program;
+          req.push({ key: address, terminal: address, app: program?.key || "", cwd: row.pane?.cwd || s.folder || "" });
+        }
       }
     }
     if (!req.length) return;
@@ -281,6 +291,35 @@ export default class FrostedSide extends View {
       .child(title);
   }
 
+  // Opens and closes a space's windows. Closed, it tells how many there are and what needs a look.
+  foldButton(t, space, isFolded, count) {
+    return h_flex()
+      .flex_none()
+      .gap(5)
+      .items_center()
+      .when(isFolded && Boolean(space.status) && space.status !== "idle", (el) => el.child(statusMark(t, space.status)))
+      .when(isFolded, (el) => el.child(div().text_size(11).text_color(t.dim).child(String(count))))
+      .child(
+        h_flex()
+          .id(`space-fold-${space.id}`)
+          .size(20)
+          .items_center()
+          .justify_center()
+          .rounded(5)
+          .text_color(t.dim)
+          .hover((s) => s.bg("#ffffff16").text_color(t.foreground))
+          .cursor_pointer()
+          .tooltip(isFolded ? "펼치기" : "접기")
+          // Keeps the row from taking the press: it would select the space on release
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            this.spaces.toggleSpace(space.id, cx);
+          })
+          .child(icon(`chevron-${isFolded ? "right" : "down"}`, 11))
+      );
+  }
+
   // Unified Spaces -> Agents -> Helpers tree (matching Image 1!)
   unifiedTree(t, narrow, mac, width) {
     const searchRow = mac && !narrow && !window()?.fullscreen;
@@ -376,7 +415,7 @@ export default class FrostedSide extends View {
     }
 
     const autoTitles = this.titles ?? shared("frosted.titles") ?? {};
-    const windowLabel = (tb, lead, ag) => {
+    const windowLabel = (tb, lead, ag, split) => {
       const prog = lead?.program?.name || ag?.program?.name;
       const rawTitle = lead?.title || ag?.title || "";
       const live = cleanTitle(rawTitle);
@@ -394,9 +433,10 @@ export default class FrostedSide extends View {
         lowLive === "antigravity" ||
         lowLive === (lead?.program?.key || ag?.program?.key || "").toLowerCase();
       // 1) Explicit user-given tab name always wins
-      if (tb?.named && tb.name) return tb.name;
+      // (the agents of a split tab would all get that same name)
+      if (!split && tb?.named && tb.name) return tb.name;
       // 2) Live session title resolved from Antigravity / Claude metadata
-      const sessionTitle = autoTitles[tb?.id] || (ag ? autoTitles[ag.address] : null);
+      const sessionTitle = (!split && autoTitles[tb?.id]) || autoTitles[ag?.address ?? lead?.terminal];
       if (sessionTitle) return sessionTitle;
       // 3) Descriptive terminal OSC title
       if (!isGeneric) return live;
@@ -432,7 +472,7 @@ export default class FrostedSide extends View {
         const coreInfo = coreMs.find((x) => x.name === m);
         const connected = !isRemote || coreInfo?.state === "connected" || mInfo?.layout === "ready";
         const loading = isRemote && mInfo?.layout === "loading";
-        const dotColor = connected ? SAGE : loading ? AMBER : t.dim;
+        const dotColor = loading ? AMBER : t.dim;
         const statusText = !isRemote
           ? "Local"
           : connected
@@ -520,7 +560,7 @@ export default class FrostedSide extends View {
                   .child("+")
               )
             )
-            .child(div().size(6).rounded(3).flex_none().bg(dotColor))
+            .when(!connected, (el) => el.child(div().size(6).rounded(3).flex_none().bg(dotColor)))
             .child(
               svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`)
                 .size(11)
@@ -564,149 +604,120 @@ export default class FrostedSide extends View {
         const g = gitMap[gKey] ?? null;
 
         // Space row (indented subtly under its machine header)
-        const spaceRow = this.spaces.row({ w: s, i: globalIdx, g, tree: false }, t, fill, -1, allSpaces);
+        const visibleTabs = spaceTabs.filter((tb) => !tb.settled);
+        const isFolded = this.spaces.foldedSpaces.has(s.id);
+        const tail = visibleTabs.length > 0 ? this.foldButton(t, s, isFolded, visibleTabs.length) : null;
+        const spaceRow = this.spaces.row({ w: s, i: globalIdx, g, tree: false, tail }, t, fill, -1, allSpaces);
         if (showMachineHeaders) spaceRow.ml(4);
         rows.push(spaceRow);
 
         // List ALL windows/tabs under this Space (both AI Agents AND regular shell/terminal tabs!)
-        const visibleTabs = spaceTabs.filter((tb) => !tb.settled);
-        if (visibleTabs.length > 0) {
-          const hasNonAgent = visibleTabs.some((tb) => !(agentsByTab.get(tb.id)?.length));
-          const subLabel = hasNonAgent ? "Windows" : "Agents";
-          rows.push(
-            h_flex()
-              .id(`sp-ag-hdr-${s.id}`)
-              .h(22)
-              .pl(showMachineHeaders ? 14 : 10)
-              .pr(8)
-              .mt(2)
-              .gap(6)
-              .flex_none()
-              .items_center()
-              .text_size(11)
-              .text_color(t.dim)
-              .child(subLabel)
-              .child(div().text_color(t.dim).opacity(0.8).child(String(visibleTabs.length)))
-          );
-
+        if (!isFolded) {
           for (const tb of visibleTabs) {
             const tabAgents = agentsByTab.get(tb.id) ?? [];
-            const ag = tabAgents[0] ?? null;
-            const lead = leadsByTab.get(tb.id) ?? null;
-            const prog = ag?.program ?? lead?.program ?? null;
-            const pic = appIcon(prog, 14, t);
-            const st = ag?.status ?? lead?.status ?? tb.status ?? null;
-            const changedAt = ag ? (this.agents?.changed?.[ag.address]?.at ?? now) : null;
-            const dur = changedAt !== null ? ageShort(now - changedAt) : "";
-            const active = Boolean((s.active && tb.active) || ag?.focused || lead?.focused);
-            const title = windowLabel(tb, lead, ag);
+            for (const { key, agent: ag, pane: lead, split } of tabRows(tb, tabAgents, leadsByTab.get(tb.id) ?? null, allPanes)) {
+              const prog = ag?.program ?? lead?.program ?? null;
+              const pic = appIcon(prog, 14, t);
+              const st = ag?.status ?? lead?.status ?? tb.status ?? null;
+              const changedAt = ag ? (this.agents?.changed?.[ag.address]?.at ?? now) : null;
+              const dur = changedAt !== null ? ageShort(now - changedAt) : "";
+              const active = split
+                ? Boolean(ag?.focused || lead?.focused)
+                : Boolean((s.active && tb.active) || ag?.focused || lead?.focused);
+              const title = windowLabel(tb, lead, ag, split);
 
-            rows.push(
-              h_flex()
-                .id(`tree-tab-${tb.id}`)
-                .relative()
-                .h(30)
-                .ml(showMachineHeaders ? 12 : 8)
-                .pl(active ? 11 : 9)
-                .pr(9)
-                .gap(8)
-                .flex_none()
-                .items_center()
-                .rounded(8)
-                .cursor_pointer()
-                // Selected Window/Agent gets elevated frosted pill + 2.5px warm accent indicator bar (distinct from Space!)
-                .when(active, (el) =>
-                  el
-                    .bg("#ffffff16")
-                    .border_1()
-                    .border_color("#ffffff24")
-                    .child(
-                      div()
-                        .absolute()
-                        .left(3)
-                        .top(7)
-                        .w(2.5)
-                        .h(14)
-                        .rounded(2)
-                        .bg("#d97757")
-                    )
-                )
-                .when(!active, (el) => el.hover((hov) => hov.bg("#ffffff0b")))
-                .tooltip(`${title} (더블클릭으로 이름 변경)`)
-                .on_mouse_down("left", (e) => {
-                  if (e.click_count === 2) run("tab.rename", { id: tb.id });
-                })
-                .on_mouse_down("right", (_e, cx) => {
-                  cx.stop_propagation();
-                  openOverlay({
-                    mod: "menu",
-                    kind: "popup",
-                    width: 200,
-                    props: { tab: "tab", target: { id: tb.id, space: s.id } },
-                  });
-                })
-                .on_click(() => {
-                  if (!s.active) run("space.select", { id: s.id });
-                  run("tab.select", { id: tb.id });
-                  if (ag?.pane) run("pane.focus", { pane: ag.pane });
-                  else if (lead?.pane) run("pane.focus", { pane: lead.pane });
-                })
-                .when(Boolean(pic), (el) => el.child(pic))
-                .when(!pic, (el) =>
-                  el.child(svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(t.dim))
-                )
-                .child(
-                  div()
-                    .flex_1()
-                    .min_w(0)
-                    .truncate()
-                    .text_size(12.5)
-                    .when(active, (el) => el.font_medium().text_color(t.foreground))
-                    .when(!active, (el) => el.text_color(st === "idle" || !st ? t.muted : "#d6dce6"))
-                    .child(title)
-                )
-                .when(Boolean(dur) && st !== "blocked", (el) =>
-                  el.child(div().flex_none().text_size(11).text_color(t.dim).child(dur))
-                )
-                .when(Boolean(st), (el) => el.child(statusMark(t, st)))
-            );
+              rows.push(
+                h_flex()
+                  .id(`tree-tab-${key}`)
+                  .relative()
+                  .h(30)
+                  .ml(showMachineHeaders ? 12 : 8)
+                  .pl(active ? 8 : 9) // the border takes the other pixel
+                  .pr(9)
+                  .gap(8)
+                  .flex_none()
+                  .items_center()
+                  .rounded(8)
+                  .cursor_pointer()
+                  // The selected window has a warm tint, apart from the neutral grey of its space
+                  .when(active, (el) => el.bg("#d9775726").border_1().border_color("#d9775759"))
+                  .when(!active, (el) => el.hover((hov) => hov.bg("#ffffff0b")))
+                  .tooltip(`${title} (더블클릭으로 이름 변경)`)
+                  .on_mouse_down("left", (e) => {
+                    if (e.click_count === 2) run("tab.rename", { id: tb.id });
+                  })
+                  .on_mouse_down("right", (_e, cx) => {
+                    cx.stop_propagation();
+                    openOverlay({
+                      mod: "menu",
+                      kind: "popup",
+                      width: 200,
+                      props: { tab: "tab", target: { id: tb.id, space: s.id } },
+                    });
+                  })
+                  .on_click(() => {
+                    if (!s.active) run("space.select", { id: s.id });
+                    run("tab.select", { id: tb.id });
+                    if (ag?.pane) run("pane.focus", { pane: ag.pane });
+                    else if (lead?.pane) run("pane.focus", { pane: lead.pane });
+                  })
+                  .when(Boolean(pic), (el) => el.child(pic))
+                  .when(!pic, (el) =>
+                    el.child(svg("mods/workspace-chrome/terminal.svg").size(13).flex_none().text_color(t.dim))
+                  )
+                  .child(
+                    div()
+                      .flex_1()
+                      .min_w(0)
+                      .truncate()
+                      .text_size(12.5)
+                      .when(active, (el) => el.font_medium().text_color(t.foreground))
+                      .when(!active, (el) => el.text_color(st === "idle" || !st ? t.muted : "#d6dce6"))
+                      .child(title)
+                  )
+                  .when(Boolean(dur) && st !== "blocked", (el) =>
+                    el.child(div().flex_none().text_size(11).text_color(t.dim).child(dur))
+                  )
+                  .when(Boolean(st), (el) => el.child(statusMark(t, st)))
+              );
 
-            // Nested sub-agents / helpers under any agents in this tab
-            for (const a of tabAgents) {
-              const kids = buildHelpers(a.address);
-              for (const kid of kids) {
-                const k = kid.terminal;
-                const kPic = appIcon(k.program, 13, t);
-                const kActive = k.address === shownAgent;
-                rows.push(
-                  h_flex()
-                    .id(`tree-helper-${a.address}-${k.address}`)
-                    .h(26)
-                    .ml(showMachineHeaders ? 24 : 20)
-                    .px(8)
-                    .gap(7)
-                    .flex_none()
-                    .items_center()
-                    .rounded(7)
-                    .cursor_pointer()
-                    .when(kActive, (el) => el.bg("#ffffff12"))
-                    .when(!kActive, (el) => el.hover((hov) => hov.bg("#ffffff09")))
-                    .on_click(() =>
-                      run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address })
-                    )
-                    .child(div().text_size(11).text_color(t.dim).child("└"))
-                    .when(Boolean(kPic), (el) => el.child(kPic))
-                    .child(
-                      div()
-                        .flex_1()
-                        .min_w(0)
-                        .truncate()
-                        .text_size(12)
-                        .text_color(kActive ? t.foreground : t.muted)
-                        .child(k.name || k.template || k.program?.name || k.address)
-                    )
-                    .child(statusMark(t, kid.status))
-                );
+              // Nested sub-agents / helpers under this agent
+              for (const a of ag ? [ag] : []) {
+                const kids = buildHelpers(a.address);
+                for (const kid of kids) {
+                  const k = kid.terminal;
+                  const kPic = appIcon(k.program, 13, t);
+                  const kActive = k.address === shownAgent;
+                  rows.push(
+                    h_flex()
+                      .id(`tree-helper-${a.address}-${k.address}`)
+                      .h(26)
+                      .ml(showMachineHeaders ? 24 : 20)
+                      .px(8)
+                      .gap(7)
+                      .flex_none()
+                      .items_center()
+                      .rounded(7)
+                      .cursor_pointer()
+                      .when(kActive, (el) => el.bg("#ffffff12"))
+                      .when(!kActive, (el) => el.hover((hov) => hov.bg("#ffffff09")))
+                      .on_click(() =>
+                        run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address })
+                      )
+                      .child(div().text_size(11).text_color(t.dim).child("└"))
+                      .when(Boolean(kPic), (el) => el.child(kPic))
+                      .child(
+                        div()
+                          .flex_1()
+                          .min_w(0)
+                          .truncate()
+                          .text_size(12)
+                          .text_color(kActive ? t.foreground : t.muted)
+                          .child(k.name || k.template || k.program?.name || k.address)
+                      )
+                      .child(statusMark(t, kid.status))
+                  );
+                }
               }
             }
           }
@@ -826,7 +837,6 @@ export default class FrostedSide extends View {
                     } catch {}
                   });
                 })
-                .child(div().size(7).rounded(4).flex_none().bg(SAGE))
                 .child(
                   div()
                     .flex_1()
