@@ -143,6 +143,34 @@ class Scan(unittest.TestCase):
         out = U.scan_gemini(NOW)
         self.assertEqual((out["estimated"], out["d7_pct"]), (["5h"], 65))
 
+    def agy(self, age, h5_reset, d7_reset):
+        def limit(window, pct, reset):
+            return {"window": window, "used_pct": pct, "reset_ts": reset}
+
+        h5, d7 = limit("5h", 95, h5_reset), limit("weekly", 65, d7_reset)
+        U.write_cache(U.AGY_CACHE_PATH, {
+            "fetched_at": NOW - age, "gemini_5h": h5, "gemini_7d": d7, "groups": [{"name": "Gemini", "buckets": [h5, d7]}],
+        })
+        with mock.patch.object(U, "trigger_agy_bg_refresh") as bg:
+            return U.scan_gemini(NOW), bg
+
+    def test_drops_an_agy_window_that_already_reset(self):
+        out, bg = self.agy(10, NOW - 1, NOW + 60)
+        self.assertEqual((out["estimated"], out["h5_pct"], out["h5_reset_text"], out["d7_pct"]), (["5h"], 0, "", 65))
+        bg.assert_called_once()
+        text = U.format_markdown({"claude": U.scan_claude(NOW), "gemini": out})
+        self.assertNotIn("95%", text)
+        self.assertIn("65%", text)
+
+    def test_marks_old_agy_numbers_as_estimates(self):
+        out, _ = self.agy(3600, NOW + 60, NOW + 60)
+        self.assertEqual((out["estimated"], out["h5_pct"]), (["5h", "7d"], 95))
+
+    def test_fresh_agy_numbers_are_official(self):
+        out, bg = self.agy(10, NOW + 60, NOW + 60)
+        self.assertEqual((out["estimated"], out["h5_pct"]), ([], 95))
+        bg.assert_not_called()
+
 
 class Plan(unittest.TestCase):
     def test_reads_plan_name(self):

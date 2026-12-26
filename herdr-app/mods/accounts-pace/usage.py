@@ -71,6 +71,7 @@ STATUS_CACHE_PATH = CACHE_DIR / "claude-status.json"
 AGY_CACHE_PATH = CACHE_DIR / "agy-usage.json"
 AGY_LOCK_PATH = CACHE_DIR / "agy-usage.lock"
 AGY_CACHE_TTL = 120.0
+AGY_STALE_AFTER = 1800.0  # refreshes have been failing: the numbers are no longer current
 AGY_TIMEOUT = 10.0  # under the 15s that /usage in frosted-chat waits for this script
 
 
@@ -626,18 +627,38 @@ def scan_gemini_local_steps(now: float) -> tuple[int, int, int, int]:
     return e_1h, e_5h, e_24h, e_7d
 
 
+def drop_reset_windows(cached: dict, now: float) -> tuple[dict, bool]:
+    """(cache without the windows that have reset since it was saved, whether a Gemini one had)."""
+    def is_current(window: object) -> bool:
+        reset = window.get("reset_ts") if isinstance(window, dict) else None
+        return not isinstance(reset, (int, float)) or reset > now
+
+    expired = [k for k in ("gemini_5h", "gemini_7d") if not is_current(cached.get(k))]
+    # /usage lists the groups; without a Gemini window it shows the 5h and 7d estimates instead
+    groups = [] if expired else [
+        {**g, "buckets": [b for b in g.get("buckets") or [] if is_current(b)]} for g in cached.get("groups") or []
+    ]
+    return {**cached, **dict.fromkeys(expired), "groups": groups}, bool(expired)
+
+
 def scan_gemini(now: float, force_agy: bool = False) -> dict:
     e_1h, e_5h, e_24h, e_7d = scan_gemini_local_steps(now)
 
     cached = read_agy_cache()
     if force_agy:
         cached = refresh_agy_cache_sync(now)
-    elif cached is None or (now - float(cached.get("fetched_at") or 0.0)) > AGY_CACHE_TTL:
+    age = now - float((cached or {}).get("fetched_at") or 0.0)
+    has_expired = False
+    if cached:
+        cached, has_expired = drop_reset_windows(cached, now)
+    if not force_agy and (age > AGY_CACHE_TTL or has_expired):
         trigger_agy_bg_refresh(now)
 
     source = "local"
     estimated = [
-        name for name, key in (("5h", "gemini_5h"), ("7d", "gemini_7d")) if not isinstance((cached or {}).get(key), dict)
+        name
+        for name, key in (("5h", "gemini_5h"), ("7d", "gemini_7d"))
+        if age > AGY_STALE_AFTER or not isinstance((cached or {}).get(key), dict)
     ]
     h5_pct = min(100, round((e_5h / GEMINI_5H_STEPS_BUDGET) * 100))
     d7_pct = min(100, round((e_7d / GEMINI_7D_STEPS_BUDGET) * 100))
