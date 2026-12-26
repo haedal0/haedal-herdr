@@ -2,7 +2,7 @@
 import { registerHooks } from "node:module";
 
 const names = [
-  "agents", "appHome", "checking", "exec", "focused", "hc", "home", "panes", "run", "spaces", "terminals", "theme", "window",
+  "agents", "appHome", "checking", "exec", "focused", "hc", "home", "panes", "run", "setShared", "shared", "spaces", "terminals", "theme", "window",
 ];
 const sources = {
   herdr: names.map((n) => `export const ${n} = (...a) => globalThis.H.${n}(...a);`).join("\n"),

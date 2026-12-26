@@ -1,5 +1,5 @@
 import { View } from "gpui-kit";
-import { agents, appHome, checking, exec, focused, hc, panes, spaces, terminals } from "herdr";
+import { agents, appHome, checking, exec, focused, hc, panes, setShared, shared, spaces, terminals } from "herdr";
 
 // A polled Claude status older than this says nothing about now.
 const LIVE_STATUS_TTL_MS = 6000;
@@ -16,6 +16,12 @@ const LOST_MAX = 20;
 const SEND_TRIES = 3;
 // Polls a terminal must be missing for before it counts as closed
 const MISSING_POLLS = 6;
+
+// Instructions given in Flow, for this mod to queue; and what waits in the queues, for Flow to show
+const OUTBOX = "frosted.outbox";
+const QUEUES = "frosted.queues";
+// Shared values outlive the app: an older instruction is from an earlier run, whose terminals are gone
+const OUTBOX_MAX_AGE_SEC = 60;
 
 const isMessage = (x) => Boolean(x && typeof x.text === "string" && x.text.trim());
 
@@ -101,13 +107,41 @@ export class ChatDelivery extends View {
     this.idleStreakByTerm = new Map();
     this.missingStreakByTerm = new Map();
     this.lastDispatchAtByTerm = new Map();
+    if (!checking()) this.publishQueues();
+  }
+
+  publishQueues() {
+    const waiting = [...this.queuesByTerm].map(([term, list]) => [
+      term,
+      list.map((q) => ({ text: q.text, error: q.error ?? "" })),
+    ]);
+    setShared(QUEUES, Object.fromEntries(waiting));
+  }
+
+  takeOutbox(cx) {
+    const raw = shared(OUTBOX);
+    if (!raw || raw.length === 0) return;
+    setShared(OUTBOX, []);
+    const now = Math.floor(Date.now() / 1000);
+    for (const order of Array.isArray(raw) ? raw : []) {
+      if (!isMessage(order) || typeof order.terminal !== "string") continue;
+      if (now - (order.created_at ?? 0) > OUTBOX_MAX_AGE_SEC) this.setLost([...this.lost, order]);
+      else this.setQueue(order.terminal, [...this.getQueue(order.terminal), order]);
+    }
+    cx.notify();
   }
 
   // The active pane, with Claude Code's own status where Herdr has none.
   context() {
     const ctx = activeContext();
-    const live = this.liveByTerm.get(ctx.terminal);
+    const live = this.freshLive(ctx.terminal);
     return { ...ctx, status: ctx.status ?? live?.status ?? null, waitingFor: live?.waitingFor ?? "" };
+  }
+
+  // Without this limit an agent whose status can't be read any more would seem to work forever
+  freshLive(termAddr) {
+    const live = this.liveByTerm.get(termAddr);
+    return live && Date.now() - live.at < LIVE_STATUS_TTL_MS ? live : null;
   }
 
   setLive(termAddr, live) {
@@ -122,8 +156,8 @@ export class ChatDelivery extends View {
     const tm = p ?? terminals().find((x) => x.address === termAddr);
     if (!tm) return "__gone__";
     if (tm.status || !tm.program?.key?.startsWith("claude")) return tm.status ?? null;
-    const live = this.liveByTerm.get(termAddr);
-    return live && Date.now() - live.at < LIVE_STATUS_TTL_MS ? live.status : "__unknown__";
+    const live = this.freshLive(termAddr);
+    return live ? live.status : "__unknown__";
   }
 
   // Terminals with a queued or just-sent message: they need looking after even when not in view.
@@ -174,6 +208,7 @@ export class ChatDelivery extends View {
     if (list.length) this.queuesByTerm.set(termAddr, list);
     else this.queuesByTerm.delete(termAddr);
     store(QUEUE_STORAGE_KEY, Object.fromEntries(this.queuesByTerm));
+    this.publishQueues();
   }
 
   setLost(list) {

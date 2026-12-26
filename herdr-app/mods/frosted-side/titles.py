@@ -15,6 +15,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "frosted-chat"))
+import transcript  # noqa: E402
+
 HOME = Path.home()
 UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 AGY_LOCK_RE = re.compile(r"/\.gemini/antigravity-cli/presence/([0-9a-fA-F-]{36})\.lock$")
@@ -202,21 +205,12 @@ def parse_claude_file_title(path: str) -> str:
 
 def read_claude_pid_session(pid: int | None) -> tuple[str, str, float] | None:
     """(session id, folder, start time in seconds)"""
-    if not pid or pid <= 0:
+    record = transcript.claude_session_record(pid, HOME)
+    session_id = str(record.get("sessionId") or "").strip()
+    if not session_id:
         return None
-    p = HOME / ".claude" / "sessions" / f"{pid}.json"
-    if not p.exists():
-        return None
-    try:
-        obj = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
-        sid = str(obj.get("sessionId") or "").strip()
-        scwd = str(obj.get("cwd") or "").strip()
-        if sid:
-            started = obj.get("startedAt")
-            return sid, scwd, started / 1000 if isinstance(started, (int, float)) else 0.0
-    except Exception:
-        pass
-    return None
+    started = record.get("startedAt")
+    return session_id, str(record.get("cwd") or "").strip(), started / 1000 if isinstance(started, (int, float)) else 0.0
 
 
 def find_claude_jsonl_by_id(session_id: str, cwd: str) -> str:
@@ -298,6 +292,20 @@ def newest_claude_title(cwd: str) -> str:
     return ""
 
 
+def list_processes() -> list[tuple[int, int, str]]:
+    """(pid, parent pid, lowercase program name) of every process."""
+    found = []
+    for line in run_cmd(["ps", "-eo", "pid=,ppid=,comm="], timeout=1.2).splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 3:
+            continue
+        try:
+            found.append((int(parts[0]), int(parts[1]), os.path.basename(parts[2].strip()).lower()))
+        except ValueError:
+            continue
+    return found
+
+
 def main() -> None:
     raw = sys.argv[1] if len(sys.argv) > 1 else "[]"
     try:
@@ -309,16 +317,7 @@ def main() -> None:
     subagents: dict[str, list[dict]] = {}
     ps_cache: list[tuple[int, int, str]] | None = None
     if any(isinstance(it, dict) and it.get("terminal") for it in items):
-        ps_out = run_cmd(["ps", "-eo", "pid=,ppid=,comm="], timeout=1.2)
-        ps_cache = []
-        for line in ps_out.splitlines():
-            parts = line.strip().split(None, 2)
-            if len(parts) < 3:
-                continue
-            try:
-                ps_cache.append((int(parts[0]), int(parts[1]), os.path.basename(parts[2].strip()).lower()))
-            except ValueError:
-                continue
+        ps_cache = list_processes()
 
     for item in items:
         if not isinstance(item, dict):

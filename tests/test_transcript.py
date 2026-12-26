@@ -1,5 +1,6 @@
 """Run: python3 -B tests/test_transcript.py"""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -36,6 +37,15 @@ class ParseClaude(unittest.TestCase):
     def test_empty_command_does_not_crash(self):
         self.assertEqual(parse(user("hi"), tool("Bash"))["turns"][0]["commands"], [])
         self.assertEqual(T.describe_ag_tool("run_command", {"CommandLine": '""'}), "Running · ")
+
+    def test_a_round_of_a_job_does_not_replace_the_last_answer(self):
+        def answer(text):
+            return {"type": "assistant", "timestamp": TS, "message": {"content": [{"type": "text", "text": text}]}}
+        tick = user("check the deploy", isMeta=True, turnOrigin="scheduled", scheduledTaskId="j")
+        got = parse(user("explain this"), answer("Here is why."), tick, answer("no change"))["turns"]
+        self.assertEqual([(t["user"], t["reply"], t["scheduled"]) for t in got], [
+            ("explain this", "Here is why.", False), ("↻ check the deploy", "no change", True),
+        ])
 
     def test_only_what_a_person_typed_is_a_turn(self):
         self.assertEqual(self.users(
@@ -118,6 +128,39 @@ class LiveStatus(unittest.TestCase):
             self.assertEqual(T.claude_live_status({"foreground": {"pid": 7}}),
                              {"status": "blocked", "waiting_for": "permission prompt"})
             self.assertIsNone(T.claude_live_status(None)["status"])
+
+    def moved(self, home, **background):
+        """A conversation moved to the background: its first program keeps the terminal and says busy forever."""
+        for folder in ("sessions", "jobs/ab12", "projects/-w"):
+            (home / ".claude" / folder).mkdir(parents=True)
+        first = {"pid": 7, "sessionId": "first", "cwd": "/w", "status": "busy", "parkedJobId": "ab12"}
+        (home / ".claude/sessions/7.json").write_text(json.dumps(first))
+        (home / ".claude/jobs/ab12/state.json").write_text(json.dumps({"sessionId": "second"}))
+        for name in ("first", "second"):
+            (home / f".claude/projects/-w/{name}.jsonl").write_text("")
+        if background:
+            record = {"sessionId": "second", "cwd": "/w", "jobId": "ab12", **background}
+            (home / f".claude/sessions/{background['pid']}.json").write_text(json.dumps(record))
+
+    def test_conversation_moved_to_the_background(self):
+        terminal = {"foreground": {"pid": 7}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(T, "HOME", Path(d)):
+            self.moved(Path(d), pid=os.getpid(), status="idle")
+            self.assertEqual(T.claude_live_status(terminal)["status"], "idle")
+            path, session_id, _ = T.resolve_claude_session("t1", terminal, "/w")
+            self.assertEqual((Path(path).stem, session_id), ("second", "second"))
+
+    def test_background_work_still_running(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(T, "HOME", Path(d)):
+            self.moved(Path(d), pid=os.getpid(), status="busy")
+            self.assertEqual(T.claude_live_status({"foreground": {"pid": 7}})["status"], "working")
+
+    def test_background_program_that_is_gone_is_not_working(self):
+        for background in ({}, {"pid": 999999, "status": "busy"}):
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(T, "HOME", Path(d)):
+                self.moved(Path(d), **background)
+                self.assertEqual(T.claude_live_status({"foreground": {"pid": 7}})["status"], "idle")
+                self.assertEqual(T.read_claude_pid_session(7), ("second", "/w"))
 
 
 if __name__ == "__main__":

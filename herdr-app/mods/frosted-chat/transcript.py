@@ -285,6 +285,10 @@ def summarize_tools(tools: list[dict]) -> str:
     return " · ".join(parts[:4])
 
 
+def changed_files(tools: list[dict]) -> list[str]:
+    return sorted({t["target"] for t in tools if t["kind"] in ("Edit", "Write") and t["target"]})
+
+
 def describe_ag_tool(name: str, args: dict) -> str:
     if name == "read_file":
         return f"Reading {short_path(str(args.get('Path') or ''))}"
@@ -332,21 +336,47 @@ def find_claude_jsonl_by_id(session_id: str, cwd: str = "") -> str | None:
     return None
 
 
-def read_claude_pid_session(pid: int | None) -> tuple[str, str] | None:
-    if not pid or pid <= 0:
-        return None
-    p = HOME / ".claude" / "sessions" / f"{pid}.json"
-    if not p.exists():
-        return None
+def read_json_object(path: Path) -> dict:
     try:
-        obj = json.loads(p.read_text(encoding="utf-8", errors="ignore"))
-        sid = str(obj.get("sessionId") or "").strip()
-        scwd = str(obj.get("cwd") or "").strip()
-        if sid:
-            return sid, scwd
-    except Exception:
-        pass
-    return None
+        obj = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
+    except (OSError, ValueError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def is_alive(pid: object) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
+
+
+def claude_session_record(pid: int | None, home: Path | None = None) -> dict:
+    """What the Claude Code in process `pid` shows: {"sessionId", "cwd", "status", ...}, or {}.
+
+    A conversation can move to the background while its terminal goes on showing it. The first
+    program's record then stays as it was, "busy" included, and names the job that took over."""
+    claude = (home or HOME) / ".claude"
+    record = read_json_object(claude / "sessions" / f"{pid}.json") if pid and pid > 0 else {}
+    job = str(record.get("parkedJobId") or "")
+    if not job:
+        return record
+    for path in (claude / "sessions").glob("*.json"):
+        found = read_json_object(path)
+        if found.get("jobId") == job and is_alive(found.get("pid")):
+            return found
+    # The job's program is gone, so nothing is running
+    session_id = read_json_object(claude / "jobs" / Path(job).name / "state.json").get("sessionId")
+    return {**record, "sessionId": session_id or record.get("sessionId"), "status": "idle", "waitingFor": ""}
+
+
+def read_claude_pid_session(pid: int | None) -> tuple[str, str] | None:
+    record = claude_session_record(pid)
+    session_id = str(record.get("sessionId") or "").strip()
+    return (session_id, str(record.get("cwd") or "").strip()) if session_id else None
 
 
 def claude_live_status(term_info: dict | None) -> dict:
@@ -358,11 +388,8 @@ def claude_live_status(term_info: dict | None) -> dict:
     if not read_claude_pid_session(pids[0]):
         pids = [pid for pid, _comm in descendant_pids(term_info.get("pid"))]
     for pid in pids:
-        try:
-            obj = json.loads((HOME / ".claude" / "sessions" / f"{pid}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(obj, dict):
+        obj = claude_session_record(pid)
+        if obj:
             return {
                 "status": CLAUDE_STATUS.get(str(obj.get("status") or "")),
                 "waiting_for": str(obj.get("waitingFor") or ""),
@@ -813,6 +840,7 @@ def parse_antigravity(terminal: str = "", term_info: dict | None = None, cwd: st
             "last_cmd": tr["commands"][-1] if tr["commands"] else "",
             "commands": tr["commands"][-3:],
             "diff": tr["diff"][:6],
+            "files": changed_files(tr["tools"]),
             "reply": tr["reply"],
         })
     return {
@@ -862,6 +890,15 @@ def claude_user_text(obj: dict) -> str:
         )
     text = content.strip() if isinstance(content, str) else ""
     return "" if text.startswith(("<local-command-caveat", "<task-notification")) else text
+
+
+def claude_round_text(obj: dict) -> str:
+    """The prompt of a round that a recurring job started, else "". It gets its own turn: its
+    answer is not the answer to the person's last request."""
+    if obj.get("type") != "user" or obj.get("turnOrigin") != "scheduled" or not obj.get("isMeta"):
+        return ""
+    content = (obj.get("message") or {}).get("content")
+    return f"↻ {content.strip()}" if isinstance(content, str) and content.strip() else ""
 
 
 def describe_claude_tool(name: str, inp: dict) -> tuple[str, str, str]:
@@ -960,7 +997,10 @@ def parse_claude(cwd: str, terminal: str = "", term_info: dict | None = None, li
     live = claude_live_status(term_info)
     if not path:
         return {"source": "claude", "session_id": session_id, "model": "Claude", "turns": [], **live}
+    return parse_claude_file(path, session_id, live, limit)
 
+
+def parse_claude_file(path: str, session_id: str, live: dict, limit: int = 8) -> dict:
     sess_tag = (session_id[:8] if session_id else "cl")
     turns: list[dict] = []
     tasks: dict[str, dict] = {}
@@ -988,6 +1028,12 @@ def parse_claude(cwd: str, terminal: str = "", term_info: dict | None = None, li
                     continue
                 t = obj.get("type")
                 ts = parse_ts(obj.get("timestamp"))
+
+                round_text = claude_round_text(obj)
+                if round_text:
+                    cur = start(round_text, ts)
+                    cur["scheduled"] = True
+                    continue
 
                 if t == "assistant":
                     msg = obj.get("message")
@@ -1055,6 +1101,7 @@ def parse_claude(cwd: str, terminal: str = "", term_info: dict | None = None, li
         out_turns.append({
             "id": tr["id"],
             "user": tr["user"],
+            "scheduled": tr.get("scheduled", False),
             "started_at": tr["started_at"],
             "duration_sec": dur,
             "action": tr["action"],
@@ -1065,6 +1112,7 @@ def parse_claude(cwd: str, terminal: str = "", term_info: dict | None = None, li
             "last_cmd": tr["commands"][-1] if tr["commands"] else "",
             "commands": tr["commands"][-3:],
             "diff": tr["diff"][:6],
+            "files": changed_files(tr["tools"]),
             "reply": tr["reply"],
         })
     return {"source": "claude", "session_id": session_id, "model": model or "Claude", "turns": out_turns, **live,

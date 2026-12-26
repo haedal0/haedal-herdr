@@ -3,6 +3,8 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { agents, layout, openOverlay, panes, run, shared, spaces, theme, window } from "herdr";
 
 const ROSE = "#e05d6f";
+// Children of the layout's main-stack
+const MODES = [["flow", "Flow"], ["chat", "Chat"], ["pty", "PTY"]];
 
 const clean = (s) =>
   (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
@@ -289,7 +291,7 @@ export default class FrostedTabs extends View {
             .child(`! ${blockedCount}`)
         )
       )
-      // Segmented Chat | PTY mode pill (MIN-1 Quiet Editorial Chat <-> Live PTY)
+      // Segmented Flow | Chat | PTY mode pill
       .child(
         h_flex()
           .h(26)
@@ -301,37 +303,23 @@ export default class FrostedTabs extends View {
           .bg("#0b0c1066")
           .border_1()
           .border_color("#ffffff14")
-          .child(
-            h_flex()
-              .id("fp-mode-chat")
-              .h(22)
-              .px(9)
-              .flex_none()
-              .items_center()
-              .rounded(6)
-              .cursor_pointer()
-              .text_size(11.5)
-              .when(activeView === "chat", (el) => el.bg("#ffffff1c").text_color(t.foreground).font_semibold())
-              .when(activeView !== "chat", (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-              .on_mouse_down("left", stop)
-              .on_click(() => selectMainView("chat"))
-              .child("Chat")
-          )
-          .child(
-            h_flex()
-              .id("fp-mode-pty")
-              .h(22)
-              .px(9)
-              .flex_none()
-              .items_center()
-              .rounded(6)
-              .cursor_pointer()
-              .text_size(11.5)
-              .when(activeView !== "chat", (el) => el.bg("#ffffff1c").text_color(t.foreground).font_semibold())
-              .when(activeView === "chat", (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
-              .on_mouse_down("left", stop)
-              .on_click(() => selectMainView("pty"))
-              .child("PTY")
+          .children(
+            MODES.map(([id, label]) =>
+              h_flex()
+                .id(`fp-mode-${id}`)
+                .h(22)
+                .px(9)
+                .flex_none()
+                .items_center()
+                .rounded(6)
+                .cursor_pointer()
+                .text_size(11.5)
+                .when(activeView === id, (el) => el.bg("#ffffff1c").text_color(t.foreground).font_semibold())
+                .when(activeView !== id, (el) => el.text_color(t.muted).hover((s) => s.text_color(t.foreground)))
+                .on_mouse_down("left", stop)
+                .on_click(() => selectMainView(id))
+                .child(label)
+            )
           )
       )
       // Segmented Files | Changes pill matching Figma V2 top-right control

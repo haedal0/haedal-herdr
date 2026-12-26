@@ -284,6 +284,13 @@
           "shadow": "md",
           "children": [
             {
+              "id": "flow",
+              "type": "block",
+              "content": {
+                "mod": "frosted-flow"
+              }
+            },
+            {
               "id": "chat",
               "type": "block",
               "content": {

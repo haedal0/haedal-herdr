@@ -192,13 +192,10 @@ export default class FrostedChat extends ChatDelivery {
   startPolling(cx) {
     if (!this.timer) {
       this.timer = cx.timer.every(POLL_MS, (cx) => {
+        // This goes on behind Flow and in a covered window: queued messages are still owed
+        this.takeOutbox(cx);
         const hidden = window()?.visible === false;
-        // A covered window still owes its queued messages
-        if (hidden && !this.pendingTerms().length) {
-          this.timer?.cancel();
-          this.timer = null;
-          return;
-        }
+        if (hidden && !this.pendingTerms().length) return;
         if (!hidden) this.refresh(cx, false);
         this.pollPending(cx);
         this.flushAllQueues(cx);

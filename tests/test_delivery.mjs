@@ -9,7 +9,7 @@ const CLAUDE = { key: "claude", name: "Claude Code", agent: true };
 const ZSH = { key: "shell", name: "zsh", agent: false, shell: true };
 const AGY = { key: "antigravity", name: "Antigravity", agent: true };
 
-let sent, store, world, spawned;
+let sent, sharedValues, store, world, spawned;
 const cx = {
   notify() {},
   sleep: async () => {},
@@ -47,6 +47,7 @@ beforeEach(() => {
   sent = [];
   spawned = [];
   store = {};
+  sharedValues = {};
   world = { program: AGY, status: "idle", live: null, exists: true, others: true, sendCode: 0 };
   globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
   const pane = () => ({ pane: "p1", tab: "tb", terminal: "t1", focused: true, program: world.program, status: world.status, cwd: "/x" });
@@ -57,6 +58,8 @@ beforeEach(() => {
     exec: async () => ({ code: 0, stdout: JSON.stringify({ t1: world.live }) }),
     focused: () => ({ pane: "p1", terminal: "t1" }),
     hc: async (args) => { sent.push(args); return { code: world.sendCode, stderr: world.sendCode ? "no such terminal" : "" }; },
+    shared: (key) => sharedValues[key],
+    setShared: (key, value) => { sharedValues[key] = value; },
     panes: () => (world.exists ? [pane()] : []),
     spaces: () => [{ active: true, tabs: [{ id: "tb", active: true }] }],
     terminals: () => (world.others ? [{ address: "t9", state: "live", program: ZSH }] : []),
@@ -161,4 +164,64 @@ test("a dropped remote machine is not a closed terminal", async () => {
   const c = chat();
   await flush(c, 10);
   assert.equal(c.getQueue("dev/t2").length, 1);
+});
+
+const order = (text, age = 0, terminal = "t1") => ({ id: `f-${text}`, terminal, text, created_at: Math.floor(Date.now() / 1000) - age });
+
+test("an instruction given in Flow is taken once and sent when the agent is idle", async () => {
+  sharedValues["frosted.outbox"] = [order("do it")];
+  const c = chat();
+  c.takeOutbox(cx);
+  c.takeOutbox(cx);
+  assert.deepEqual(texts(c), ["do it"]);
+  assert.deepEqual(sharedValues["frosted.outbox"], []);
+  await flush(c);
+  assert.deepEqual(sent, [["send", "t1", "--", "do it"]]);
+});
+
+test("an instruction from Flow waits behind the queue and an open dialog", async () => {
+  world.status = "blocked";
+  sharedValues["frosted.outbox"] = [order("second")];
+  const c = chat([item("first")]);
+  c.takeOutbox(cx);
+  await flush(c, 3);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(texts(c), ["first", "second"]);
+});
+
+test("an instruction left over from an earlier run is handed back, not sent", () => {
+  sharedValues["frosted.outbox"] = [order("old", 3600)];
+  const c = chat();
+  c.takeOutbox(cx);
+  assert.deepEqual(texts(c), []);
+  assert.deepEqual(c.lost.map((q) => q.text), ["old"]);
+});
+
+test("a broken outbox is dropped", () => {
+  for (const bad of ["x", { a: 1 }, [null, { text: "" }, { text: "no terminal" }]]) {
+    sharedValues["frosted.outbox"] = bad;
+    const c = chat();
+    c.takeOutbox(cx);
+    assert.equal(c.queuesByTerm.size, 0);
+  }
+});
+
+test("other mods can see what is waiting, and why", async () => {
+  const c = chat([item("a")]);
+  assert.deepEqual(sharedValues["frosted.queues"], { t1: [{ text: "a", error: "" }] });
+  world.sendCode = 1;
+  await flush(c);
+  assert.deepEqual(sharedValues["frosted.queues"], { t1: [{ text: "a", error: "no such terminal" }] });
+  c.removeQueued("t1", "a", cx);
+  assert.deepEqual(sharedValues["frosted.queues"], {});
+});
+
+test("a status that could not be read for a while no longer counts as working", () => {
+  world.program = CLAUDE;
+  world.status = null;
+  const c = chat();
+  c.setLive("t1", { status: "working" });
+  assert.equal(c.context().status, "working");
+  c.liveByTerm.get("t1").at -= 60_000;
+  assert.equal(c.context().status, null);
 });
