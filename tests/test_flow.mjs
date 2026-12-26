@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-const { withoutStatus, ago, everyText, collectAgents, foldersOf, pickTarget, waitingAt, plainLine, sortIntoSections } = await import("../herdr-app/mods/frosted-flow/sections.js");
+const { clip, conclusion, withoutStatus, ago, everyText, collectAgents, foldersOf, pickTarget, waitingAt, plainLine, sortIntoSections } = await import("../herdr-app/mods/frosted-flow/sections.js");
 
 const claude = { key: "claude", name: "Claude Code", agent: true };
 const shell = { key: "zsh", name: "zsh" };
@@ -217,6 +217,31 @@ test("regular schedules are told in Korean, others as they are", () => {
 test("after a failed read nobody is shown as working", () => {
   const got = sortIntoSections([{ terminal: "a", status: null }], withoutStatus({ a: { status: "working", title: "x" } }));
   assert.deepEqual([got.working, got.recent[0].status, got.recent[0].info.title], [[], null, "x"]);
+});
+
+test("the conclusion is the first paragraph that says something, without markup", () => {
+  assert.equal(conclusion("## 결과\n\n**세 곳**을 고쳤습니다.\n`npm test`도 통과합니다.\n\n- 자세히"), "세 곳을 고쳤습니다. npm test도 통과합니다.");
+  assert.equal(conclusion("```\ncode\n```\n\n| a |\n|---|\n\n끝났습니다."), "끝났습니다.");
+  assert.equal(conclusion("결과는 다음과 같습니다:\n\n- 속도 2배"), "결과는 다음과 같습니다: 속도 2배");
+  assert.deepEqual([conclusion("## 완료"), conclusion(""), conclusion(null)], ["완료", "", ""]);
+});
+
+test("long text is cut to a width, Korean letters counting double", () => {
+  assert.deepEqual([clip("가나다라", 8), clip("가나다라마", 8), clip("abcdefgh", 8), clip("abc defghi", 8)], ["가나다라", "가나다…", "abcdefgh", "abc def…"]);
+});
+
+test("an agent at rest shows how its last request ended", () => {
+  const turns = [{ ...turn("a"), reply: "하나." }, { ...turn("b"), reply: "둘.", files: ["x"], ended_at: 7 }, { ...turn("/model"), reply: "Set model" }];
+  const at = (status, info = { turns }) => buildStream({ status, info }, []).result;
+  assert.deepEqual(at("idle"), { text: "둘.", endedAt: 7, files: 1 });
+  assert.deepEqual([at("working"), at("blocked"), at(null), at("idle", {})], [null, null, null, null]);
+  assert.equal(at("idle", { turns: [turn("a")] }).text, "답 없이 끝났습니다.");
+});
+
+test("a waiting loop shows how its last round ended", () => {
+  const rounds = [{ nth: 1, reply: "아직 배포 중입니다.", ended_at: 5 }];
+  const got = buildStream({ status: "idle", info: { turns: [turn("a")], loop: loopAt({ rounds }) } }, []);
+  assert.deepEqual(got.result, { text: "아직 배포 중입니다.", endedAt: 5, files: 0 });
 });
 
 function idsOf(list) {

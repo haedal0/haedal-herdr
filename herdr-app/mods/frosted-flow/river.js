@@ -1,5 +1,5 @@
 // One agent's work as a stream: what is behind it, what is at now, what is still ahead. And where that goes.
-import { plainLine } from "./sections.js";
+import { conclusion, plainLine } from "./sections.js";
 
 const isCommand = (turn) => /^[/!]/.test(turn.user);
 const isBusy = (status) => status === "working" || status === "blocked";
@@ -28,6 +28,15 @@ function placeLoop(loop) {
   };
 }
 
+// How the last work ended, for an agent at rest
+function resultOf(status, loop, past) {
+  if (status !== "idle") return null;
+  const round = loop?.is_alive ? loop.rounds.at(-1) : null;
+  const last = round ?? past.at(-1)?.turn;
+  if (!last) return null;
+  return { text: conclusion(last.reply) || "답 없이 끝났습니다.", endedAt: last.ended_at, files: last.files?.length ?? 0 };
+}
+
 // Everything ahead is known: steps the agent planned and instructions waiting for it. Nothing is guessed.
 export function buildStream({ info, status }, waiting) {
   const turns = info.turns ?? [];
@@ -44,6 +53,7 @@ export function buildStream({ info, status }, waiting) {
   const later = behind && !loop.is_alive ? past.filter((p) => (p.turn.ended_at ?? 0) > (loop.ended_at ?? 0)) : [];
   return {
     past: behind ? [...past.filter((p) => !later.includes(p)), behind, ...later] : past,
+    result: resultOf(status, loop, past),
     loop: loop?.is_alive ? loop : null,
     next,
     round,

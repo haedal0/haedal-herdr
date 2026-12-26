@@ -5,12 +5,16 @@ import { checking } from "herdr";
 import { COLORS, CREW, GREY, appIcon, crewDeck, crewList, line } from "./crew.js";
 import { LANE_H, buildStream, crewOf, layoutFor, pastWindow, waveY } from "./river.js";
 import { loopDetail, loopRing } from "./loop.js";
-import { ago, plainLine } from "./sections.js";
+import { ago, clip, plainLine } from "./sections.js";
 import { AMBER, CORAL, ROSE, fmtElapsed } from "./ui.js";
 
 const TODO_NAMES_MAX = 3;
 const PATH_PARTS = 40;
 const FIRST_WIDTH = 888; // until the first layout tells
+const RESULT_LINES = 3;
+const RESULT_TEXT = 13;
+const RESULT_LEADING = 1.45;
+const LETTER_W = 6.1; // of a Latin letter in the result
 const FADES = [0.5, 0.75, 1];
 
 const seedOf = (key) => [...key].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6;
@@ -273,16 +277,24 @@ export class Lanes {
       .when(rest > 0, (el) => el.child(align(line(isDone ? `앞서 ${rest}개` : `그다음 ${rest}개`, t.dim, 11))));
   }
 
+  // gpui's line_clamp is not available to mods, so the text is cut by its estimated width
+  resultText(text) {
+    const width = Math.floor((this.place.cardW - 30) / LETTER_W) * RESULT_LINES - 6; // lines break early at words
+    return div().w_full().max_h(Math.ceil(RESULT_TEXT * RESULT_LEADING * RESULT_LINES)).overflow_hidden().whitespace_normal()
+      .text_size(RESULT_TEXT).line_height(RESULT_LEADING).text_color("#f3f4f6").child(clip(text, width));
+  }
+
   nowCard(agent, title, stream, color, crew) {
     const { t, place } = this;
     const { info, status } = agent;
     const isBlocked = status === "blocked";
     const isWorking = status === "working";
-    const { loop } = stream;
+    const { loop, result } = stream;
     const isLooping = Boolean(loop) && !isWorking && !isBlocked;
     const badge = [stream.round && `↻ ${stream.round}`, stream.steps.length && `TODO ${stream.done.length}/${stream.steps.length}`].filter(Boolean).join(" · ");
+    const ended = result && !isLooping ? [result.endedAt ? ago(this.now - result.endedAt) : "", result.files ? `파일 ${result.files}` : ""] : [];
     const time = this.since(isBlocked ? info.action_at : isWorking ? info.started_at : null);
-    const state = { blocked: "내 답을 기다림", working: "작업 중", idle: isLooping ? "다음 바퀴를 기다림" : "쉬는 중" }[status] ?? "상태 모름";
+    const state = { blocked: "내 답을 기다림", working: "작업 중", idle: isLooping ? "다음 바퀴를 기다림" : result ? "끝남" : "쉬는 중" }[status] ?? "상태 모름";
     const text = isBlocked
       ? plainLine(info.question) || "승인이나 답을 기다리고 있습니다."
       : isWorking
@@ -312,7 +324,7 @@ export class Lanes {
           .child(div().flex_1().min_w(0).child(line(title, t.muted, 11.5)))
           .when(Boolean(badge), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(badge)))
       )
-      .child(line(text, isWorking || isBlocked || isLooping ? "#f3f4f6" : t.muted, 13.5))
+      .child(result ? this.resultText(result.text) : line(text, isWorking || isBlocked || isLooping ? "#f3f4f6" : t.muted, 13.5))
       .when(isWorking && Boolean(info.action), (el) => el.child(line(info.action, t.muted, 11.5)))
       .child(
         h_flex()
@@ -327,7 +339,7 @@ export class Lanes {
               .bg(color)
               .when(isWorking || isBlocked, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1600 }))
           )
-          .child(div().flex_1().min_w(0).child(line([state, time].filter(Boolean).join(" · "), color, 11.5)))
+          .child(div().flex_1().min_w(0).child(line([state, time, ...ended].filter(Boolean).join(" · "), color, 11.5)))
           .when(isBlocked, (el) =>
             el.child(
               div().flex_none().px(9).py(2).rounded(6).bg("#e05d6f40").text_size(11.5).font_semibold().text_color(t.foreground)

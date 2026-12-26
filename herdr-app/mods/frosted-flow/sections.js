@@ -75,6 +75,29 @@ export function plainLine(markdown) {
     .replace(/\*\*|__|`/g, "");
 }
 
+// How a reply sums itself up: agents put the outcome in the first paragraph
+export function conclusion(markdown) {
+  const blocks = String(markdown ?? "").replace(/```[\s\S]*?(```|$)/g, "").split(/\n\s*\n/);
+  let text = "";
+  for (const block of blocks) {
+    const lines = block.split("\n").filter((l) => !/^\s*#/.test(l)).map(plainLine).filter(Boolean);
+    text = [text, ...lines].filter(Boolean).join(" ");
+    if (text && !text.endsWith(":")) return text;
+  }
+  return text || plainLine(markdown);
+}
+
+const widthOf = (letter) => (/[\u1100-\u11ff\u2e80-\ud7ff\uff00-\uff60]/.test(letter) ? 2 : 1);
+
+// `width` counts Latin letters
+export function clip(text, width) {
+  const letters = [...text];
+  if (letters.reduce((sum, l) => sum + widthOf(l), 0) <= width) return text;
+  let used = 1; // the ellipsis
+  const end = letters.findIndex((l) => (used += widthOf(l)) > width);
+  return `${letters.slice(0, end).join("").trimEnd()}…`;
+}
+
 export function ago(sec) {
   if (sec < 60) return "방금";
   if (sec < 3600) return `${Math.floor(sec / 60)}분 전`;
