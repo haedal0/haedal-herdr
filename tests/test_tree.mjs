@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tabRows } from "../herdr-app/mods/frosted-side/tree.js";
+import { helperTree, tabRows } from "../herdr-app/mods/frosted-side/tree.js";
 
 const AGY = { key: "antigravity", agent: true };
 const CLAUDE = { key: "claude", agent: true };
@@ -37,4 +37,21 @@ test("Claude Code gets a row though Herdr doesn't list it as an agent", () => {
     { key: "tb1-t1", agent: a, pane: panes[0], split: true },
     { key: "tb1-t2", agent: null, pane: panes[1], split: true },
   ]);
+});
+
+const terminal = (address, parent, state = "live") => ({ address, parent, state });
+
+test("helpers of helpers follow their parent, one level deeper", () => {
+  const all = [terminal("t1", null), terminal("t2", "t1"), terminal("t3", "t1"), terminal("t4", "t2")];
+  const rows = helperTree(all)("t1").map((h) => [h.terminal.address, h.depth]);
+  assert.deepEqual(rows, [["t2", 0], ["t4", 1], ["t3", 0]]);
+});
+
+test("finished helpers are left out", () => {
+  assert.deepEqual(helperTree([terminal("t2", "t1", "finished")])("t1"), []);
+});
+
+test("terminals that name each other as parent don't loop", () => {
+  const rows = helperTree([terminal("t1", "t2"), terminal("t2", "t1")])("t1");
+  assert.deepEqual(rows.map((h) => h.terminal.address), ["t2"]);
 });

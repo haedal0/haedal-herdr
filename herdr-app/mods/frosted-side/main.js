@@ -27,7 +27,7 @@ import {
 import { AgentList } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, markFill } from "./spaces.js";
-import { tabRows } from "./tree.js";
+import { helperTree, runsAgent, tabRows } from "./tree.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 const SAGE = "#8ec49e";
@@ -94,6 +94,7 @@ export default class FrostedSide extends View {
     this.servers = [];
     this.serversLoading = false;
     this.titles = {};
+    this.subagents = {}; // terminal -> [{ id, name }] running inside its Claude Code
     this.titlesLoading = false;
 
     if (this.part === "tree" || this.part === "spaces") {
@@ -176,9 +177,10 @@ export default class FrostedSide extends View {
         const res = await exec("python3", [script, JSON.stringify(req)], { timeout: 3000 });
         if (res.code === 0 && res.stdout.trim()) {
           const parsed = JSON.parse(res.stdout.trim());
-          if (parsed && typeof parsed === "object") {
-            this.titles = parsed;
-            setShared("frosted.titles", parsed);
+          if (parsed?.titles) {
+            this.titles = parsed.titles;
+            this.subagents = parsed.subagents ?? {};
+            setShared("frosted.titles", parsed.titles);
           }
         }
       } catch {
@@ -291,6 +293,37 @@ export default class FrostedSide extends View {
       .child(title);
   }
 
+  // An agent or terminal that another one started
+  helperRow(t, { id, indent, program = null, name, status, active = false, onClick }) {
+    const pic = appIcon(program, 13, t);
+    return h_flex()
+      .id(`tree-helper-${id}`)
+      .h(26)
+      .ml(indent)
+      .px(8)
+      .gap(7)
+      .flex_none()
+      .items_center()
+      .rounded(7)
+      .cursor_pointer()
+      .when(active, (el) => el.bg("#ffffff12"))
+      .when(!active, (el) => el.hover((hov) => hov.bg("#ffffff09")))
+      .tooltip(name)
+      .on_click(onClick)
+      .child(div().text_size(11).text_color(t.dim).child("└"))
+      .when(Boolean(pic), (el) => el.child(pic))
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(12)
+          .text_color(active ? t.foreground : t.muted)
+          .child(name)
+      )
+      .child(statusMark(t, status));
+  }
+
   // Opens and closes a space's windows. Closed, it tells how many there are and what needs a look.
   foldButton(t, space, isFolded, count) {
     return h_flex()
@@ -374,23 +407,14 @@ export default class FrostedSide extends View {
     // This tree draws every space at once; checkNew redraws 4x a second until they're marked shown.
     for (const s of allSpaces) this.spaces.shown.add(s.id);
 
-    // Build helper lookup (sub-agents whose parent is an agent)
+    // Terminals started by an agent are listed under it. Claude Code may be missing from agents().
     const listed = new Map(allAgents.map((a) => [a.address, a.status]));
-    const families = new Map();
-    for (const k of allTerminals) {
-      if (!k.parent || k.state !== "live") continue;
-      if (!families.has(k.parent)) families.set(k.parent, []);
-      families.get(k.parent).push(k);
-    }
-    const buildHelpers = (parent) =>
-      (families.get(parent) ?? []).map((k) => ({
-        terminal: k,
-        status: listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status),
-      }));
-    const nestedSet = new Set();
-    for (const a of allAgents) {
-      for (const h of buildHelpers(a.address)) nestedSet.add(h.terminal.address);
-    }
+    const helpersOf = helperTree(allTerminals);
+    const statusOf = (k) =>
+      listed.get(k.address) ?? (k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status);
+    const parents = new Set([...listed.keys(), ...allPanes.filter((p) => p.terminal && runsAgent(p)).map((p) => p.terminal)]);
+    const nestedSet = new Set([...parents].flatMap((address) => helpersOf(address).map((h) => h.terminal.address)));
+    const topPanes = allPanes.filter((p) => !nestedSet.has(p.terminal));
 
     // Collect agent navigation order across spaces
     const agentsByTab = new Map();
@@ -615,7 +639,7 @@ export default class FrostedSide extends View {
         if (!isFolded) {
           for (const tb of visibleTabs) {
             const tabAgents = agentsByTab.get(tb.id) ?? [];
-            for (const { key, agent: ag, pane: lead, split } of tabRows(tb, tabAgents, leadsByTab.get(tb.id) ?? null, allPanes)) {
+            for (const { key, agent: ag, pane: lead, split } of tabRows(tb, tabAgents, leadsByTab.get(tb.id) ?? null, topPanes)) {
               const prog = ag?.program ?? lead?.program ?? null;
               const pic = appIcon(prog, 14, t);
               const st = ag?.status ?? lead?.status ?? tb.status ?? null;
@@ -681,43 +705,32 @@ export default class FrostedSide extends View {
                   .when(Boolean(st), (el) => el.child(statusMark(t, st)))
               );
 
-              // Nested sub-agents / helpers under this agent
-              for (const a of ag ? [ag] : []) {
-                const kids = buildHelpers(a.address);
-                for (const kid of kids) {
-                  const k = kid.terminal;
-                  const kPic = appIcon(k.program, 13, t);
-                  const kActive = k.address === shownAgent;
-                  rows.push(
-                    h_flex()
-                      .id(`tree-helper-${a.address}-${k.address}`)
-                      .h(26)
-                      .ml(showMachineHeaders ? 24 : 20)
-                      .px(8)
-                      .gap(7)
-                      .flex_none()
-                      .items_center()
-                      .rounded(7)
-                      .cursor_pointer()
-                      .when(kActive, (el) => el.bg("#ffffff12"))
-                      .when(!kActive, (el) => el.hover((hov) => hov.bg("#ffffff09")))
-                      .on_click(() =>
-                        run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address })
-                      )
-                      .child(div().text_size(11).text_color(t.dim).child("└"))
-                      .when(Boolean(kPic), (el) => el.child(kPic))
-                      .child(
-                        div()
-                          .flex_1()
-                          .min_w(0)
-                          .truncate()
-                          .text_size(12)
-                          .text_color(kActive ? t.foreground : t.muted)
-                          .child(k.name || k.template || k.program?.name || k.address)
-                      )
-                      .child(statusMark(t, kid.status))
-                  );
-                }
+              const address = ag?.address ?? lead?.terminal;
+              if (!address || !parents.has(address)) continue;
+              const indent = showMachineHeaders ? 24 : 20;
+              for (const sub of this.subagents[address] ?? []) {
+                rows.push(
+                  this.helperRow(t, {
+                    id: `${address}-${sub.id}`,
+                    indent,
+                    name: sub.name,
+                    status: "working",
+                    onClick: () => lead?.pane && run("pane.focus", { pane: lead.pane }),
+                  })
+                );
+              }
+              for (const { terminal: k, depth } of helpersOf(address)) {
+                rows.push(
+                  this.helperRow(t, {
+                    id: `${address}-${k.address}`,
+                    indent: indent + depth * 12,
+                    program: k.program,
+                    name: k.name || k.template || k.program?.name || k.address,
+                    status: statusOf(k),
+                    active: k.address === shownAgent,
+                    onClick: () => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }),
+                  })
+                );
               }
             }
           }

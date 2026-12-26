@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Resolve live human-readable session titles for Antigravity and Claude Code tabs,
-bound deterministically to each specific Herdr terminal via PID/session/open-fd."""
+bound deterministically to each specific Herdr terminal via PID/session/open-fd,
+and the subagents each Claude Code session is running."""
 
 from __future__ import annotations
 
@@ -11,12 +12,16 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HOME = Path.home()
 UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 AGY_LOCK_RE = re.compile(r"/\.gemini/antigravity-cli/presence/([0-9a-fA-F-]{36})\.lock$")
 AGY_DB_RE = re.compile(r"/\.gemini/antigravity-cli/conversations/([0-9a-fA-F-]{36})\.db(?:-shm|-wal)?$")
+
+# A subagent that wrote nothing for this long is taken for dead
+SUBAGENT_SILENT_SEC = 1800
 
 
 def run_cmd(cmd: list[str], timeout: float = 1.2) -> str:
@@ -195,7 +200,8 @@ def parse_claude_file_title(path: str) -> str:
     return next((found[kind] for kind in CLAUDE_TITLE_FIELDS if found.get(kind)), "")[:48]
 
 
-def read_claude_pid_session(pid: int | None) -> tuple[str, str] | None:
+def read_claude_pid_session(pid: int | None) -> tuple[str, str, float] | None:
+    """(session id, folder, start time in seconds)"""
     if not pid or pid <= 0:
         return None
     p = HOME / ".claude" / "sessions" / f"{pid}.json"
@@ -206,7 +212,8 @@ def read_claude_pid_session(pid: int | None) -> tuple[str, str] | None:
         sid = str(obj.get("sessionId") or "").strip()
         scwd = str(obj.get("cwd") or "").strip()
         if sid:
-            return sid, scwd
+            started = obj.get("startedAt")
+            return sid, scwd, started / 1000 if isinstance(started, (int, float)) else 0.0
     except Exception:
         pass
     return None
@@ -230,40 +237,50 @@ def find_claude_jsonl_by_id(session_id: str, cwd: str) -> str:
     return ""
 
 
-def claude_title_for(terminal: str, cwd: str, ps_cache: list[tuple[int, int, str]] | None) -> str:
-    if terminal and "/" in terminal:
-        return ""
-    info = get_terminal_info(terminal) if terminal else None
-    if info:
-        fg = info.get("foreground") or {}
-        fg_pid = fg.get("pid") if isinstance(fg.get("pid"), int) else None
-        shell_pid = info.get("pid") if isinstance(info.get("pid"), int) else None
-        fg_cwd = str(fg.get("cwd") or info.get("cwd") or cwd or "")
+def claude_session_of(info: dict, cwd: str, ps_cache: list[tuple[int, int, str]] | None) -> tuple[str, float]:
+    """(transcript path or "", when its process started) of the Claude Code in this terminal."""
+    fg = info.get("foreground") or {}
+    fg_pid = fg.get("pid") if isinstance(fg.get("pid"), int) else None
+    shell_pid = info.get("pid") if isinstance(info.get("pid"), int) else None
+    fg_cwd = str(fg.get("cwd") or info.get("cwd") or cwd or "")
 
-        hit = read_claude_pid_session(fg_pid)
-        if not hit and shell_pid:
-            for pid, _comm in descendant_pids(shell_pid, ps_cache):
-                if pid == fg_pid:
-                    continue
-                hit = read_claude_pid_session(pid)
-                if hit:
-                    break
+    for pid in [fg_pid, *(pid for pid, _comm in descendant_pids(shell_pid, ps_cache) if pid != fg_pid)]:
+        hit = read_claude_pid_session(pid)
         if hit:
-            sid, scwd = hit
-            jsonl = find_claude_jsonl_by_id(sid, scwd or fg_cwd)
-            return parse_claude_file_title(jsonl) if jsonl else ""
+            sid, scwd, started_at = hit
+            return find_claude_jsonl_by_id(sid, scwd or fg_cwd), started_at
 
-        fg_argv = fg.get("argv") if isinstance(fg.get("argv"), list) else []
-        for i, a in enumerate(fg_argv):
-            s = str(a)
-            if s in ("--resume", "-r", "--session-id") and i + 1 < len(fg_argv):
-                m = UUID_RE.search(str(fg_argv[i + 1]))
-                if m:
-                    jsonl = find_claude_jsonl_by_id(m.group(0), fg_cwd)
-                    return parse_claude_file_title(jsonl) if jsonl else ""
-        # Bound terminal with no active session file yet -> keep generic "Claude Code"
-        return ""
+    fg_argv = fg.get("argv") if isinstance(fg.get("argv"), list) else []
+    for flag, value in zip(fg_argv, fg_argv[1:]):
+        m = UUID_RE.search(str(value)) if str(flag) in ("--resume", "-r", "--session-id") else None
+        if m:
+            return find_claude_jsonl_by_id(m.group(0), fg_cwd), 0.0
+    return "", 0.0
 
+
+def running_subagents(session_path: str, started_at: float, now: float) -> list[dict]:
+    """[{"id", "name"}] of the subagents Claude Code runs inside this session, oldest first."""
+    found = []
+    for meta_path in (Path(session_path).with_suffix("") / "subagents").glob("**/agent-*.meta.json"):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            created = meta_path.stat().st_mtime
+            log = meta_path.with_name(meta_path.name.replace(".meta.json", ".jsonl"))
+            active = log.stat().st_mtime if log.exists() else created
+        except (OSError, ValueError):
+            continue
+        if not isinstance(meta, dict) or meta.get("finished"):
+            continue
+        # One cut off by a crash, or written by an older version, is never marked finished
+        if active < started_at or now - active > SUBAGENT_SILENT_SEC:
+            continue
+        name = str(meta.get("description") or meta.get("name") or meta.get("agentType") or "Subagent")
+        found.append((created, {"id": meta_path.name.removesuffix(".meta.json"), "name": name[:48]}))
+    return [entry for _, entry in sorted(found, key=lambda x: x[0])]
+
+
+def newest_claude_title(cwd: str) -> str:
+    """For an item without a terminal: the title of the newest titled session in this folder."""
     if not cwd:
         return ""
     enc = re.sub(r"[^A-Za-z0-9]", "-", cwd)
@@ -289,6 +306,7 @@ def main() -> None:
         items = []
 
     out: dict[str, str] = {}
+    subagents: dict[str, list[dict]] = {}
     ps_cache: list[tuple[int, int, str]] | None = None
     if any(isinstance(it, dict) and it.get("terminal") for it in items):
         ps_out = run_cmd(["ps", "-eo", "pid=,ppid=,comm="], timeout=1.2)
@@ -315,11 +333,19 @@ def main() -> None:
         if "antigravity" in app or app == "agy":
             title = agy_title_for(terminal, cwd, ps_cache)
         elif "claude" in app:
-            title = claude_title_for(terminal, cwd, ps_cache)
+            info = get_terminal_info(terminal) if terminal else None
+            if info:
+                path, started_at = claude_session_of(info, cwd, ps_cache)
+                title = parse_claude_file_title(path) if path else ""
+                running = running_subagents(path, started_at, time.time()) if path else []
+                if running:
+                    subagents[terminal] = running
+            elif "/" not in terminal:
+                title = newest_claude_title(cwd)
         if title:
             out[key] = title
 
-    print(json.dumps(out, ensure_ascii=False))
+    print(json.dumps({"titles": out, "subagents": subagents}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
